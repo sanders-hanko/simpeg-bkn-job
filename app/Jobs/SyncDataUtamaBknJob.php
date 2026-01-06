@@ -272,6 +272,7 @@ class SyncDataUtamaBknJob implements ShouldQueue
                     'jenjang' => $data['jenjang'],
                     'jabatan_asn' => $data['jabatanAsn'],
                     'kartu_asn' => $data['kartuAsn'],
+                    'last_sync_at' => now(),
             ]
         );
 

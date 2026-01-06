@@ -128,5 +128,6 @@ class DataUtama extends Model
                     'jenjang' ,
                     'jabatan_asn' ,
                     'kartu_asn',
+                    'last_sync_at',
     ];
 }

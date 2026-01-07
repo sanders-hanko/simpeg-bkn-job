@@ -4,15 +4,17 @@ namespace App\Jobs;
 
 use App\Models\DataUtama;
 use App\Services\BknDataUtamaService;
+use Illuminate\Bus\Batchable;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Log;
 
 class SyncDataUtamaBknJob implements ShouldQueue
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+    use Batchable, Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
     public string $nip;
     public int $tries = 3;
@@ -144,42 +146,46 @@ class SyncDataUtamaBknJob implements ShouldQueue
     //     );
     // }
 
-    public function handle(BknDataUtamaService $service): void
-{
-    // 1️⃣ LOG MULAI
-    \Log::info('[BKN] MULAI SYNC', [
-        'nip' => $this->nip
-    ]);
-
-    try {
-        // 2️⃣ HIT API BKN
-        $data = $service->getByNip($this->nip);
-
-        // VALIDASI WAJIB
-        if (empty($data['nipBaru'])) {
-            throw new \Exception('nipBaru kosong dari API BKN');
+    public function handle(BknDataUtamaService $service, \App\Services\TelegramService $telegram): void
+    {
+        if ($this->batch() && $this->batch()->cancelled()) {
+            return;
         }
 
-        // 3️⃣ SIMPAN / UPDATE DB
-        DataUtama::updateOrCreate(
-            ['nip_baru' => $data['nipBaru']],
-            [
-                            'id'             => $data['id'],
-                'nip_baru'       => $data['nipBaru'],
-                'nip_lama'       => $data['nipLama'],
-                'nama'           => $data['nama'],
-                'gelar_depan'    => $data['gelarDepan'],
-                'gelar_belakang' => $data['gelarBelakang'],
-                'tempat_lahir' => $data['tempatLahir'],
+        // 1️⃣ LOG MULAI
+        Log::info('[BKN] MULAI SYNC', [
+            'nip' => $this->nip
+        ]);
+
+        try {
+            // 2️⃣ HIT API BKN
+            $data = $service->getByNip($this->nip);
+
+            // VALIDASI WAJIB
+            if (empty($data['nipBaru'])) {
+                throw new \Exception('nipBaru kosong dari API BKN');
+            }
+
+            // 3️⃣ SIMPAN / UPDATE DB
+            DataUtama::updateOrCreate(
+                ['nip_baru' => $data['nipBaru']],
+                [
+                    'id'             => $data['id'],
+                    'nip_baru'       => $data['nipBaru'],
+                    'nip_lama'       => $data['nipLama'],
+                    'nama'           => $data['nama'],
+                    'gelar_depan'    => $data['gelarDepan'],
+                    'gelar_belakang' => $data['gelarBelakang'],
+                    'tempat_lahir' => $data['tempatLahir'],
                     'tempat_lahir_id' => $data['tempatLahirId'],
                     'tanggal_lahir' => $data['tglLahir'],
-                'agama'          => $data['agama'],
-                'agama_id'          => $data['agamaId'],
-                'email'          => $data['email'],
-                'nik'            => $data['nik'],
-                'alamat'            => $data['alamat'],
-                'no_hp'            => $data['noHp'],
-                'no_telpon' => $data['noTelp'],
+                    'agama'          => $data['agama'],
+                    'agama_id'          => $data['agamaId'],
+                    'email'          => $data['email'],
+                    'nik'            => $data['nik'],
+                    'alamat'            => $data['alamat'],
+                    'no_hp'            => $data['noHp'],
+                    'no_telpon' => $data['noTelp'],
                     'jenis_pegawai_id' => $data['jenisPegawaiId'],
                     'status_pegawai' => $data['statusPegawai'],
                     'kedudukan_pns_id' => $data['kedudukanPnsId'],
@@ -272,34 +278,35 @@ class SyncDataUtamaBknJob implements ShouldQueue
                     'jenjang' => $data['jenjang'],
                     'jabatan_asn' => $data['jabatanAsn'],
                     'kartu_asn' => $data['kartuAsn'],
-            ]
-        );
+                ]
+            );
 
-        // 4️⃣ LOG SUKSES
-        \Log::info('[BKN] SUKSES SYNC', [
-            'nip' => $this->nip
-        ]);
+            // 4️⃣ LOG SUKSES
+            Log::info('[BKN] SUKSES SYNC', [
+                'nip' => $this->nip
+            ]);
 
-    } catch (\Throwable $e) {
+            // UPDATE LAST SYNCED
+            DataUtama::where('nip_baru', $this->nip)->update(['last_synced_at' => now()]);
+        } catch (\Throwable $e) {
 
-        // 5️⃣ LOG GAGAL
-        \Log::error('[BKN] GAGAL SYNC', [
-            'nip'   => $this->nip,
-            'error' => $e->getMessage()
-        ]);
+            // 5️⃣ LOG GAGAL
+            Log::error('[BKN] GAGAL SYNC', [
+                'nip'   => $this->nip,
+                'error' => $e->getMessage()
+            ]);
 
-        // WAJIB dilempar agar masuk failed_jobs
-        throw $e;
+            $telegram->sendMessage("❌ *GAGAL SYNC BKN* \nNIP: `{$this->nip}`\nError: {$e->getMessage()}");
+
+            // WAJIB dilempar agar masuk failed_jobs
+            throw $e;
+        }
     }
-}
 
     private function formatTanggal(?string $tgl): ?string
     {
         if (!$tgl) return null;
         return \Carbon\Carbon::createFromFormat('d-m-Y', $tgl)->format('Y-m-d');
-        \Log::info('SIAP SIMPAN DB');
-
+        Log::info('SIAP SIMPAN DB');
     }
-
-
 }
